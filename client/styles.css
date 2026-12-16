@@ -109,6 +109,26 @@ button:disabled {
   font-family: Helvetica, Arial, sans-serif;
 }
 
+.follow-up-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #d0d7e2;
+}
+
+.follow-up-section form {
+  margin-top: 12px;
+}
+
+.follow-up-answer {
+  width: 100%;
+  min-height: 180px;
+  margin-top: 16px;
+  background-color: #f8f9fb;
+  color: #111;
+  border: 1px solid #d0d7e2;
+  line-height: 1.5;
+}
+
 pre {
   /* background-color: #0d141d; */
   color: #c7d4ed;

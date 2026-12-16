@@ -60,6 +60,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
     "express": "^4.21.1",
+    "google-auth-library": "^11.4.1",
     "nock": "^13.5.5",
     "openai": "^7.47.0",
     "pdf-lib": "^1.17.1",

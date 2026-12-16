@@ -7,6 +7,9 @@ node_modules/
 # environment variables
 .env
 
+# local credentials
+/.credentials/
+
 # logs
 npm-debug.log*
 yarn-debug.log*
