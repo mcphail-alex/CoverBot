@@ -10,12 +10,19 @@ interface RenderPdfResponse {
   pdfFilename: string;
 }
 
+interface FollowUpResponse {
+  answer: string;
+}
+
 const Dashboard = () => {
   const [coverLetter, setCoverLetter] = useState('');
   const [pdfFilename, setPdfFilename] = useState('Cover Letter.pdf');
   const [naturalLanguageQuery, setNaturalLanguageQuery] = useState('');
+  const [followUpQuestion, setFollowUpQuestion] = useState('');
+  const [followUpAnswer, setFollowUpAnswer] = useState('');
   const [loading, setLoading] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [followUpLoading, setFollowUpLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -24,6 +31,8 @@ const Dashboard = () => {
     setError('');
     setCoverLetter('');
     setPdfFilename('Cover Letter.pdf');
+    setFollowUpQuestion('');
+    setFollowUpAnswer('');
 
     try {
       const coverLetterResponse = await fetch('/api', {
@@ -96,6 +105,44 @@ const Dashboard = () => {
     }
   };
 
+  const handleFollowUpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!followUpQuestion.trim() || !coverLetter.trim()) {
+      return;
+    }
+
+    setFollowUpLoading(true);
+    setFollowUpAnswer('');
+    setError('');
+
+    try {
+      const response = await fetch('/api/follow-up', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          question: followUpQuestion,
+          jobDescription: naturalLanguageQuery,
+          coverLetter,
+        }),
+      });
+
+      if (response.status !== 200) {
+        const parsedError: { err: string } = await response.json();
+        setError(parsedError.err);
+        return;
+      }
+
+      const parsed: FollowUpResponse = await response.json();
+      setFollowUpAnswer(parsed.answer);
+    } catch (_err) {
+      setError('Error answering the application question.');
+    } finally {
+      setFollowUpLoading(false);
+    }
+  };
+
   return (
     <div className="container">
       <form onSubmit={handleSubmit}>
@@ -128,6 +175,29 @@ const Dashboard = () => {
               onChange={(e) => setCoverLetter(e.target.value)}
               aria-label="Editable cover letter"
             />
+            <section className="follow-up-section">
+              <h2>Application Question</h2>
+              <form onSubmit={handleFollowUpSubmit}>
+                <textarea
+                  value={followUpQuestion}
+                  onChange={(e) => setFollowUpQuestion(e.target.value)}
+                  placeholder="Why do you want to work here?"
+                  aria-label="Application question"
+                  required
+                />
+                <button type="submit" disabled={followUpLoading}>
+                  {followUpLoading ? 'Answering...' : 'Generate Answer'}
+                </button>
+              </form>
+              {followUpAnswer && (
+                <textarea
+                  className="follow-up-answer"
+                  value={followUpAnswer}
+                  onChange={(e) => setFollowUpAnswer(e.target.value)}
+                  aria-label="Editable application answer"
+                />
+              )}
+            </section>
           </>
         )}
       </div>

@@ -20,12 +20,12 @@ jest.mock('../openaiClient.js', () => ({
   DEFAULT_OPENAI_MODEL: 'gpt-6-astra',
 }));
 
-jest.mock('../resumePath.js', () => ({
-  readResumeText: jest.fn(),
+jest.mock('../resumeSource.js', () => ({
+  loadResumeExperience: jest.fn(),
 }));
 
 import { getOpenAIClient } from '../openaiClient.js';
-import { readResumeText } from '../resumePath.js';
+import { loadResumeExperience } from '../resumeSource.js';
 
 describe('queryOpenAI', () => {
   let req: Partial<Request>;
@@ -42,7 +42,7 @@ describe('queryOpenAI', () => {
       responses: { create: mockCreate },
     });
     jest.clearAllMocks();
-    (readResumeText as jest.Mock).mockReturnValue('Sample resume content');
+    jest.mocked(loadResumeExperience).mockResolvedValue('- Built developer tools');
     (fs.existsSync as jest.Mock).mockReturnValue(false);
     (fs.writeFileSync as jest.Mock).mockImplementation(() => undefined);
     process.env.OPENAI_API_KEY = 'test-key';
@@ -84,7 +84,11 @@ describe('queryOpenAI', () => {
     expect(mockCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         model: 'gpt-6-astra',
-        input: 'Senior engineer role at Acme',
+        instructions: expect.stringContaining('select the most relevant accomplishments'),
+        input: JSON.stringify({
+          jobDescription: 'Senior engineer role at Acme',
+          experience: '- Built developer tools',
+        }),
         reasoning: { effort: 'low' },
         max_output_tokens: 650,
       }),
@@ -108,20 +112,19 @@ describe('queryOpenAI', () => {
     );
   });
 
-  it('should return an error if the resume file cannot be read', async () => {
+  it('should return an error without querying OpenAI if the experience cannot be loaded', async () => {
     res.locals!.naturalLanguageQuery = 'Senior engineer role at Acme';
-    (readResumeText as jest.Mock).mockImplementation(() => {
-      throw new Error('ENOENT');
-    });
+    jest.mocked(loadResumeExperience).mockRejectedValueOnce(new Error('Source unavailable'));
 
     await queryOpenAI(req as Request, res as Response, next);
 
+    expect(mockCreate).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith(
       expect.objectContaining({
-        log: expect.stringContaining('Failed to read resume file'),
+        log: expect.stringContaining('Failed to load resume experience'),
         status: 500,
         message: {
-          err: 'Resume file is missing or unreadable. Add a .txt file under server/data or set RESUME_PATH in .env',
+          err: expect.stringContaining('Could not load resume experience'),
         },
       }),
     );

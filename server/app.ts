@@ -6,6 +6,7 @@ import { parseNaturalLanguageQuery } from './controllers/naturalLanguageControll
 import {
   renderCoverLetterPdf,
 } from './controllers/coverLetterPdfController.js';
+import { answerFollowUpQuestion } from './controllers/followUpController.js';
 import { queryOpenAI } from './controllers/openaiController.js';
 
 import { buildCoverLetterPdfFilename } from './companyName.js';
@@ -34,6 +35,7 @@ app.post(
 );
 
 app.post('/api/pdf', renderCoverLetterPdf);
+app.post('/api/follow-up', answerFollowUpQuestion);
 
 const errorHandler: ErrorRequestHandler = (
   err: ServerError,

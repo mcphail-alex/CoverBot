@@ -40,6 +40,19 @@ describe('Dashboard Component', () => {
         pdfBase64: 'cGRm',
         pdfFilename: 'Cover Letter - Acme.pdf',
       });
+
+    nock(window.location.origin)
+      .persist()
+      .post(
+        '/api/follow-up',
+        (body) =>
+          body.question === 'Why do you want to work here?' &&
+          body.jobDescription === 'Senior engineer role at Acme' &&
+          typeof body.coverLetter === 'string',
+      )
+      .reply(200, {
+        answer: 'I want to help Acme build products customers value.',
+      });
   });
 
   afterAll(() => {
@@ -101,6 +114,35 @@ describe('Dashboard Component', () => {
     expect(screen.getByLabelText('Editable cover letter')).toHaveValue(
       sampleCoverLetter,
     );
+    expect(screen.getByLabelText('Application question')).toBeInTheDocument();
+  });
+
+  test('hides application question until a cover letter is generated', () => {
+    render(<Dashboard />);
+    expect(
+      screen.queryByLabelText('Application question'),
+    ).not.toBeInTheDocument();
+  });
+
+  test('answers a follow-up application question using generated context', async () => {
+    render(<Dashboard />);
+    fireEvent.change(
+      screen.getByPlaceholderText('Enter the job description here...'),
+      {
+        target: { value: 'Senior engineer role at Acme' },
+      },
+    );
+    fireEvent.click(screen.getByText('Generate Cover Letter'));
+
+    const question = await screen.findByLabelText('Application question');
+    fireEvent.change(question, {
+      target: { value: 'Why do you want to work here?' },
+    });
+    fireEvent.click(screen.getByText('Generate Answer'));
+
+    expect(
+      await screen.findByLabelText('Editable application answer'),
+    ).toHaveValue('I want to help Acme build products customers value.');
   });
 
   test('requests PDF with edited cover letter text on download', async () => {

@@ -1,54 +1,45 @@
 # CoverBot: AI Cover Letter Generator
 
-## Overview
-
-CoverBot is a tool that automatically generates tailored cover letters based on your resume and job descriptions. Simply paste a job description into the application, and CoverBot will create a customized cover letter highlighting your relevant experience and skills.
+CoverBot drafts tailored cover letters and answers to application questions. It uses a local resume or a private Google Docs bullet bank as the source for your experience.
 
 ## Setup
 
-1. Place your resume as a plain-text `.txt` file in `server/data/` (e.g. `resume.txt`). If there is only one `.txt` file in that folder, it is picked up automatically. You can also set an explicit path:
-   ```
-   RESUME_PATH=server/data/your-resume.txt
-   ```
-2. Create a `.env` file in the root directory with your OpenAI API key (Node.js 22+ required for the OpenAI SDK):
-   ```
+1. Install Node.js 22 or later, then run `npm ci`.
+2. Create a `.env` file in the project root:
+
+   ```dotenv
    OPENAI_API_KEY=your_api_key_here
-   # optional — defaults to gpt-6-astra
    OPENAI_MODEL=gpt-6-astra
    ```
-   `OPEN_AI_KEY` is still accepted for older setups.
-3. Start the application
-4. Paste a job description into the input window
-5. The tool will generate a personalized cover letter that you can copy from the output window
+
+   Set `OPENAI_MODEL` explicitly to select Astra. `OPEN_AI_KEY` is still accepted for older setups.
+3. Configure the [Google Docs bullet bank](#google-docs-bullet-bank), or put a UTF-8 resume or bullet bank at `server/data/resume.txt`. The app also picks up a single `.txt` file in that folder automatically. Set `RESUME_PATH` in `.env` to select a different local file.
+4. Run `npm start` and open [http://localhost:8080](http://localhost:8080).
+
+### Google Docs bullet bank
+
+1. Create a Google Doc with one accomplishment per bullet. Group the bullets under company, role, or project headings so CoverBot can attribute them correctly.
+2. In the same Google Cloud project, [enable the Google Docs API](https://console.cloud.google.com/apis/library/docs.googleapis.com) and [create a service account](https://console.cloud.google.com/iam-admin/serviceaccounts). No project role is needed for reading the Doc.
+3. Share the Doc (or its regular Drive folder) with the service account email as a **Viewer**. The Doc can stay **Restricted**. Sharing a Gemini project alone does not grant access to its source Docs.
+4. For a local JSON key, go to the service account's **Keys → Add key → Create new key → JSON**. Save it outside the checkout or under the ignored `.credentials/` directory. Add the key's absolute path and the Doc's URL or ID to `.env`:
+
+   ```dotenv
+   GOOGLE_APPLICATION_CREDENTIALS="/absolute/path/to/CoverBot/.credentials/google-service-account.json"
+   RESUME_GOOGLE_DOC="https://docs.google.com/document/d/your-document-id/edit"
+   ```
+
+   `GOOGLE_APPLICATION_CREDENTIALS` is a file path, not the contents of the key. If you already have [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) configured with access to the Doc, you can omit it.
+5. Restart CoverBot after changing `.env`. CoverBot reads the latest Doc on every cover-letter generation and sends its text and the job description to OpenAI. If it can't read a configured Doc, it reports an error. Remove `RESUME_GOOGLE_DOC` to switch back to the local source.
+
+CoverBot reads one bullet bank today. It does not edit your Google Docs or use a separate resume template.
 
 ## Usage
 
-1. Open the application in your browser
-2. In the job description field, paste the complete job listing text
-3. Click "Generate Cover Letter"
-4. Review the generated cover letter in the output window
-5. Copy the text or click **Download PDF** for a letterhead PDF (single page)
-
-## Current Features
-
-- Personalized cover letter generation based on your resume and job descriptions
-- User-friendly interface
-- Fast generation using OpenAI's language models
-- Single-page PDF export on your letterhead (`server/assets/letterhead.pdf`)
-
-## Upcoming Features
-- Resume import/update capability
-- Additional customization options
+1. Paste a job description and click **Generate Cover Letter**.
+2. Edit the draft in the browser. **Download PDF** renders the edited text on the letterhead with the standard sign-off. The export is one page and uses the company name in the filename when detected.
+3. After generation, the **Application Question** section appears. Enter a question such as “Why do you want to work here?” and click **Generate Answer**. CoverBot uses the job description and the current cover letter to draft an answer you can edit.
 
 ## Development
 
-### Getting Started
-
-- Fork and clone this repo
-- Add your resume and OpenAI API key as described in the setup section
-- Install dependencies with `npm install`
-- Start the development server with `npm start`
-
-### Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+- Run `npm test` for the Jest suite.
+- Run `npx tsc --noEmit` to check TypeScript.
