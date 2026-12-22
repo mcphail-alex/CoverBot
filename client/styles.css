@@ -51,7 +51,8 @@ textarea::placeholder {
   color: #707b94;
 }
 
-button {
+button,
+.download-link {
   background-color: #1c2d50;
   color: #d9edf7;
   border: none;
@@ -62,7 +63,8 @@ button {
   transition: transform 0.2s;
 }
 
-button:hover {
+button:hover,
+.download-link:hover {
   background-color: #243b5e;
   transform: translateY(-2px);
 }
@@ -96,6 +98,26 @@ button:disabled {
 
 .result pre {
   color: black;
+}
+
+.resume-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.download-link {
+  text-decoration: none;
+}
+
+.resume-pdf-preview {
+  display: block;
+  width: 100%;
+  height: clamp(24rem, 75vh, 58rem);
+  border: 1px solid #d0d7e2;
+  border-radius: 5px;
 }
 
 .cover-letter-editor {

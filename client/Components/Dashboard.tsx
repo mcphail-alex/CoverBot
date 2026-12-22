@@ -1,4 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  buildResumePdfFilename,
+  getLocalCalendarDate,
+} from '../../shared/resumeFilename';
 
 interface GenerateCoverLetterResponse {
   coverLetter: string;
@@ -14,8 +18,44 @@ interface FollowUpResponse {
   answer: string;
 }
 
+type ResumeState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; url: string; filename: string };
+
+interface ResumeOperation {
+  controller: AbortController;
+  url?: string;
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function getAttachmentFilename(header: string | null): string | undefined {
+  const encoded = header?.match(/;\s*filename\*=UTF-8''([^;"\s]+)\s*$/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      // Use the ordinary filename if the extended value is malformed.
+    }
+  }
+  return header?.match(/;\s*filename="([^"]+)"/i)?.[1];
+}
+
 const Dashboard = () => {
   const [coverLetter, setCoverLetter] = useState('');
+  const [generatedLetter, setGeneratedLetter] = useState<{
+    jobDescription: string;
+    coverLetter: string;
+  }>();
   const [pdfFilename, setPdfFilename] = useState('Cover Letter.pdf');
   const [naturalLanguageQuery, setNaturalLanguageQuery] = useState('');
   const [followUpQuestion, setFollowUpQuestion] = useState('');
@@ -24,12 +64,33 @@ const Dashboard = () => {
   const [pdfLoading, setPdfLoading] = useState(false);
   const [followUpLoading, setFollowUpLoading] = useState(false);
   const [error, setError] = useState('');
+  const [resume, setResume] = useState<ResumeState>({ status: 'idle' });
+  const resumeOperation = useRef<ResumeOperation>();
+
+  const releaseResume = useCallback(() => {
+    const operation = resumeOperation.current;
+    if (!operation) return;
+    operation.controller.abort();
+    if (operation.url) URL.revokeObjectURL(operation.url);
+    resumeOperation.current = undefined;
+  }, []);
+
+  useEffect(() => releaseResume, [releaseResume]);
+
+  const handleJobDescriptionChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const value = e.target.value;
+    if (value === naturalLanguageQuery) return;
+    releaseResume();
+    setResume({ status: 'idle' });
+    setNaturalLanguageQuery(value);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
     setCoverLetter('');
+    setGeneratedLetter(undefined);
     setPdfFilename('Cover Letter.pdf');
     setFollowUpQuestion('');
     setFollowUpAnswer('');
@@ -50,6 +111,10 @@ const Dashboard = () => {
         const parsed: GenerateCoverLetterResponse =
           await coverLetterResponse.json();
         setCoverLetter(parsed.coverLetter);
+        setGeneratedLetter({
+          jobDescription: naturalLanguageQuery,
+          coverLetter: parsed.coverLetter,
+        });
         setPdfFilename(parsed.pdfFilename ?? 'Cover Letter.pdf');
       }
     } catch (_err) {
@@ -92,12 +157,7 @@ const Dashboard = () => {
         bytes[i] = binary.charCodeAt(i);
       }
       const blob = new Blob([bytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = parsed.pdfFilename || pdfFilename;
-      link.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, parsed.pdfFilename || pdfFilename);
     } catch (_err) {
       setError('Error building the PDF.');
     } finally {
@@ -143,20 +203,96 @@ const Dashboard = () => {
     }
   };
 
+  const handleGenerateResume = async () => {
+    if (!naturalLanguageQuery.trim() || resume.status === 'loading') return;
+    releaseResume();
+    const operation: ResumeOperation = { controller: new AbortController() };
+    const { signal } = operation.controller;
+    resumeOperation.current = operation;
+    setResume({ status: 'loading' });
+    const localDate = getLocalCalendarDate();
+    const matchingCoverLetter = generatedLetter?.jobDescription === naturalLanguageQuery
+      ? generatedLetter.coverLetter
+      : undefined;
+    try {
+      const response = await fetch('/api/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          naturalLanguageQuery,
+          localDate,
+          coverLetter: matchingCoverLetter,
+        }),
+      });
+      if (!response.ok) {
+        const { err }: { err: string } = await response.json();
+        if (!signal.aborted) setResume({ status: 'error', message: err });
+        return;
+      }
+      const filename = getAttachmentFilename(
+        response.headers.get('Content-Disposition'),
+      ) ?? buildResumePdfFilename(localDate);
+      const pdf = await response.blob();
+      if (signal.aborted) return;
+      if (!pdf.size || pdf.type !== 'application/pdf') {
+        setResume({ status: 'error', message: 'The server did not return a resume PDF.' });
+        return;
+      }
+      operation.url = URL.createObjectURL(pdf);
+      setResume({ status: 'ready', url: operation.url, filename });
+    } catch {
+      if (!signal.aborted) setResume({ status: 'error', message: 'Could not generate the resume.' });
+    }
+  };
+
   return (
     <div className="container">
       <form onSubmit={handleSubmit}>
         <textarea
           value={naturalLanguageQuery}
-          onChange={(e) => setNaturalLanguageQuery(e.target.value)}
+          onChange={handleJobDescriptionChange}
           placeholder="Enter the job description here..."
           required
         />
         <button type="submit" disabled={loading}>
           {loading ? 'Generating...' : 'Generate Cover Letter'}
         </button>
+        <button
+          type="button"
+          onClick={handleGenerateResume}
+          disabled={!naturalLanguageQuery.trim() || resume.status === 'loading'}
+        >
+          {resume.status === 'loading' ? 'Building Resume...' : 'Generate Resume PDF'}
+        </button>
       </form>
       {error && <p className="error">{error}</p>}
+      {resume.status === 'error' && <p className="error" role="alert">{resume.message}</p>}
+      <div role="status">
+        {resume.status === 'loading' && 'Building the one-page resume…'}
+        {resume.status === 'ready' && 'Resume ready to preview and download.'}
+      </div>
+      {resume.status === 'ready' && (
+        <section className="result" aria-labelledby="resume-preview-heading">
+          <h2 id="resume-preview-heading">Resume Preview</h2>
+          <div className="resume-preview-actions">
+            <a className="download-link" href={resume.url} download={resume.filename}>
+              Download PDF
+            </a>
+            <a href={resume.url} target="_blank" rel="noopener noreferrer">
+              Open PDF in a new tab
+            </a>
+          </div>
+          <object
+            className="resume-pdf-preview"
+            data={resume.url}
+            type="application/pdf"
+            aria-label="Resume PDF preview"
+          >
+            <p>Inline PDF preview is unavailable in this browser.</p>
+          </object>
+        </section>
+      )}
 
       <div className="result">
         <h2>Cover Letter</h2>

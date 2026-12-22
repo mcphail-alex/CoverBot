@@ -8,6 +8,7 @@ import {
 } from './controllers/coverLetterPdfController.js';
 import { answerFollowUpQuestion } from './controllers/followUpController.js';
 import { queryOpenAI } from './controllers/openaiController.js';
+import { downloadTailoredResume } from './controllers/resumeController.js';
 
 import { buildCoverLetterPdfFilename } from './companyName.js';
 import { ServerError } from './types';
@@ -36,6 +37,7 @@ app.post(
 
 app.post('/api/pdf', renderCoverLetterPdf);
 app.post('/api/follow-up', answerFollowUpQuestion);
+app.post('/api/resume', downloadTailoredResume);
 
 const errorHandler: ErrorRequestHandler = (
   err: ServerError,

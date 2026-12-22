@@ -1,4 +1,8 @@
-import { loadResumeExperience } from './resumeSource';
+import {
+  exportResumeTemplateDocx,
+  loadResumeBankBullets,
+  loadResumeExperience,
+} from './resumeSource';
 import { readResumeText } from './resumePath';
 
 const mockRequest = jest.fn();
@@ -30,35 +34,78 @@ describe('loadResumeExperience', () => {
   it('uses the existing local resume when no Google Doc is configured', async () => {
     jest.mocked(readResumeText).mockReturnValue('- Built an internal tool');
 
-    await expect(loadResumeExperience()).resolves.toBe('- Built an internal tool');
+    await expect(loadResumeExperience()).resolves.toBe(
+      '- Built an internal tool',
+    );
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
+  it('reads local bank entries under their source heading', async () => {
+    jest
+      .mocked(readResumeText)
+      .mockReturnValue('Acme | Engineer\r\n  - Built an internal tool.');
+
+    await expect(loadResumeBankBullets()).resolves.toEqual([
+      { heading: 'Acme | Engineer', text: 'Built an internal tool.' },
+    ]);
+  });
+
+  it('keeps multiline Google Docs bullets whole and under the same heading', async () => {
+    process.env.RESUME_GOOGLE_DOC = 'abc-123';
+    const text =
+      'Shipped “Search & Filter” with 24% fewer queries.\nImproved accessibility.';
+    mockRequest.mockResolvedValue({
+      data: {
+        body: {
+          content: [
+            paragraph('Acme | Engineer\n'),
+            { paragraph: { ...paragraph(`${text}\n`).paragraph, bullet: {} } },
+            paragraph('• Published the benchmark.\n'),
+          ],
+        },
+      },
+    });
+
+    await expect(loadResumeBankBullets()).resolves.toEqual([
+      { heading: 'Acme | Engineer', text },
+      { heading: 'Acme | Engineer', text: 'Published the benchmark.' },
+    ]);
+  });
+
   it('loads the latest content and preserves headings and nested bullets', async () => {
-    process.env.RESUME_GOOGLE_DOC = 'https://docs.google.com/document/d/abc-123/edit?tab=t.0';
+    process.env.RESUME_GOOGLE_DOC =
+      'https://docs.google.com/document/d/abc-123/edit?tab=t.0';
     mockRequest
       .mockResolvedValueOnce({
         data: {
-          tabs: [{
-            tabProperties: { title: 'Engineering' },
-            documentTab: { body: { content: [paragraph('Acme | Senior Engineer\n')] } },
-            childTabs: [{
-              tabProperties: { title: 'Projects' },
+          tabs: [
+            {
+              tabProperties: { title: 'Engineering' },
               documentTab: {
-                body: {
-                  content: [{
-                    paragraph: {
-                      bullet: { nestingLevel: 1 },
-                      elements: [
-                        { textRun: { content: 'Built ' } },
-                        { textRun: { content: 'developer tools\n' } },
+                body: { content: [paragraph('Acme | Senior Engineer\n')] },
+              },
+              childTabs: [
+                {
+                  tabProperties: { title: 'Projects' },
+                  documentTab: {
+                    body: {
+                      content: [
+                        {
+                          paragraph: {
+                            bullet: { nestingLevel: 1 },
+                            elements: [
+                              { textRun: { content: 'Built ' } },
+                              { textRun: { content: 'developer tools\n' } },
+                            ],
+                          },
+                        },
                       ],
                     },
-                  }],
+                  },
                 },
-              },
-            }],
-          }],
+              ],
+            },
+          ],
         },
       })
       .mockResolvedValueOnce({
@@ -83,7 +130,8 @@ describe('loadResumeExperience', () => {
   });
 
   it('rejects a non-Google URL before making a request', async () => {
-    process.env.RESUME_GOOGLE_DOC = 'https://example.com/document/d/abc-123/edit';
+    process.env.RESUME_GOOGLE_DOC =
+      'https://example.com/document/d/abc-123/edit';
 
     await expect(loadResumeExperience()).rejects.toThrow('RESUME_GOOGLE_DOC');
     expect(mockRequest).not.toHaveBeenCalled();
@@ -95,7 +143,9 @@ describe('loadResumeExperience', () => {
       data: { tabs: [{ tabProperties: { title: 'Engineering' } }] },
     });
 
-    await expect(loadResumeExperience()).rejects.toThrow('no readable experience text');
+    await expect(loadResumeExperience()).rejects.toThrow(
+      'no readable experience text',
+    );
     expect(readResumeText).not.toHaveBeenCalled();
   });
 
@@ -106,4 +156,25 @@ describe('loadResumeExperience', () => {
     await expect(loadResumeExperience()).rejects.toThrow('Permission denied');
     expect(readResumeText).not.toHaveBeenCalled();
   });
+});
+
+it('exports the current template via the read-only Drive API', async () => {
+  mockRequest.mockReset().mockResolvedValue({
+    data: new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer,
+  });
+  await expect(
+    exportResumeTemplateDocx(
+      'https://docs.google.com/document/d/template-id/edit',
+    ),
+  ).resolves.toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  expect(mockRequest).toHaveBeenCalledWith(
+    expect.objectContaining({
+      url: 'https://www.googleapis.com/drive/v3/files/template-id/export',
+      params: {
+        mimeType:
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      responseType: 'arraybuffer',
+    }),
+  );
 });

@@ -1,4 +1,7 @@
-const INVALID_FILENAME_CHARS = /[\\/:*?"<>|]/g;
+const INVALID_FILENAME_CHARS = /[\\/:*?"<>|\p{Cc}]/gu;
+const URL_LIKE = /^(?:www\b|[a-z][a-z\d+.-]*:\/\/)|\b[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.[\p{L}]{2,}(?=[/?#\s.,;:!?]|$)/iu;
+const GENERIC_AUDIENCE = /^(?:(?:(?:hiring|recruiting|recruitment|engineering|selection|talent(?: acquisition)?) )?(?:manager|team|committee|department)|recruiter|to whom it may concern)$/i;
+const GENERIC_COMPANY = /^(?:company|employer|organization|us|you|role|job|position|opportunity|(?:confidential|undisclosed|unknown)(?: company| employer)?|not (?:listed|specified|disclosed|provided)|n\/?a)$/i;
 
 const SALUTATION_SUFFIXES = [
   ' hiring committee',
@@ -9,31 +12,18 @@ const SALUTATION_SUFFIXES = [
   ' team',
 ];
 
-function cleanCompanyName(raw: string): string {
-  return raw
-    .replace(/\s+/g, ' ')
-    .replace(INVALID_FILENAME_CHARS, '')
-    .trim();
-}
-
-function isPlausibleCompanyName(name: string): boolean {
-  if (name.length < 2 || name.length > 50) {
-    return false;
-  }
-  if (/^www\.?/i.test(name) || /^https?:/i.test(name)) {
-    return false;
-  }
-  if (/\.(com|org|net|io|co)\b/i.test(name)) {
-    return false;
-  }
-  if (!/[A-Za-z]/.test(name)) {
-    return false;
-  }
-  return true;
+function isGenericName(name: string): boolean {
+  const phrase = name.replace(/^the /i, '').replace(/[.!?]$/, '');
+  return GENERIC_AUDIENCE.test(phrase) || GENERIC_COMPANY.test(phrase) ||
+    /^(?:a|an|our|your|this|we|you|they|us)\s/i.test(phrase);
 }
 
 function normalizeSalutationAudience(audience: string): string | undefined {
-  let name = cleanCompanyName(audience.replace(/^the\s+/i, ''));
+  let name = audience.replace(/^the\s+/i, '').replace(/\s+/g, ' ').trim();
+
+  if (isGenericName(name)) {
+    return undefined;
+  }
 
   for (const suffix of SALUTATION_SUFFIXES) {
     if (name.toLowerCase().endsWith(suffix)) {
@@ -42,8 +32,18 @@ function normalizeSalutationAudience(audience: string): string | undefined {
     }
   }
 
-  name = cleanCompanyName(name);
-  return isPlausibleCompanyName(name) ? name : undefined;
+  return normalizeCompanyName(name);
+}
+
+function normalizeCompanyName(raw: string): string | undefined {
+  const candidate = raw.replace(/\s+/g, ' ').trim();
+  if (candidate.length > 50 || URL_LIKE.test(candidate) || isGenericName(candidate)) {
+    return undefined;
+  }
+  const name = candidate.replace(INVALID_FILENAME_CHARS, '').trim();
+  return name.length >= 2 && /\p{L}/u.test(name) && !URL_LIKE.test(name) && !isGenericName(name)
+    ? name
+    : undefined;
 }
 
 /**
@@ -84,35 +84,47 @@ export function extractCompanyName(jobDescription: string): string | undefined {
     return undefined;
   }
 
+  for (const [, candidate] of text.matchAll(/^(?:company|employer)[ \t]*:[ \t]*([^\n]+)$/gim)) {
+    const company = normalizeCompanyName(candidate);
+    if (company) return company;
+  }
+
+  const name = String.raw`([\p{L}\d][\p{L}\d&.'’ \-]{1,49}?)`;
+  const role = 'engineer|developer|designer|manager|analyst|architect|scientist|specialist|director|lead';
+  // A sentence period is a delimiter; dots inside a domain aren't.
+  const end = String.raw`(?=[ \t]*(?:,|\.(?=\s|$)|!| -| powered by| as | for | we |$))`;
   const patterns = [
-    /\bat\s+(?:the\s+)?([A-Z][A-Za-z0-9&.'\- ]{1,48}?)(?=\s*(?:,|\.|!|\n| powered by| -|$))/i,
-    /(?:join|about)\s+(?:the\s+)?([A-Z][A-Za-z0-9&.'\- ]{1,48}?)(?=\s*(?:,|\.|!|\n| team| as | -|$))/i,
-    /(?:^|\n)([A-Z][A-Za-z0-9&.'\- ]{2,48}?)\s+is\s+(?:hiring|looking|seeking)/im,
-    /(?:position|role|opportunity)\s+(?:at|with)\s+(?:the\s+)?([A-Z][A-Za-z0-9&.'\- ]{1,48}?)(?=\s*(?:,|\.|!|\n| -|$))/i,
-    /(?:^|\n)([A-Z][A-Za-z0-9&.'\- ]{2,48}?)\s*\|\s*[A-Za-z]/m,
+    new RegExp(String.raw`^${name}[ \t]+is[ \t]+(?:hiring|looking|seeking)\b`, 'gimu'),
+    new RegExp(String.raw`\b(?:role|position|opportunity)[ \t]+(?:at|with)[ \t]+(?:the[ \t]+)?${name}${end}`, 'gimu'),
+    new RegExp(String.raw`^(?:[^\n]{0,80}\b(?:${role})[ \t]+)?at[ \t]+(?:the[ \t]+)?${name}${end}`, 'gimu'),
+    new RegExp(String.raw`(?:^about|\bjoin)[ \t]+(?:the[ \t]+)?${name}${end}`, 'gimu'),
+    new RegExp(String.raw`^${name}[ \t]*\|[^\n]*\b(?:${role})\b`, 'gimu'),
   ];
 
   for (const pattern of patterns) {
-    const match = text.match(pattern);
-    const candidate = match?.[1] ? cleanCompanyName(match[1]) : '';
-    if (isPlausibleCompanyName(candidate)) {
-      return candidate;
+    for (const [, candidate] of text.matchAll(pattern)) {
+      // Without a company label, prefer a name-like first word over prose.
+      if (!/^\p{Ll}*[\p{Lu}\p{Lt}\p{Lo}\d]/u.test(candidate)) continue;
+      const company = normalizeCompanyName(candidate);
+      if (company) {
+        return company;
+      }
     }
   }
 
   return undefined;
 }
 
+export function detectCompanyName(jobDescription: string, coverLetter?: string): string | undefined {
+  return (coverLetter ? extractCompanyFromSalutation(coverLetter) : undefined) ??
+    extractCompanyName(jobDescription);
+}
+
 export function buildCoverLetterPdfFilename(
   jobDescription: string,
   coverLetter?: string,
 ): string {
-  const fromSalutation =
-    coverLetter !== undefined
-      ? extractCompanyFromSalutation(coverLetter)
-      : undefined;
-  const company =
-    fromSalutation ?? extractCompanyName(jobDescription ?? '');
+  const company = detectCompanyName(jobDescription, coverLetter);
 
   if (!company) {
     return 'Cover Letter.pdf';

@@ -25,3 +25,4 @@ coverage/
 cover_letters.json
 server/data/*.txt
 server/data/resume.doc
+server/data/*.docx
