@@ -32,7 +32,7 @@ describe('answerFollowUpQuestion', () => {
     next = jest.fn();
   });
 
-  it('answers using all supplied context', async () => {
+  it('asks for a short, conversational answer using all supplied context', async () => {
     mockCreate.mockResolvedValue({
       output_text: 'I want to help Acme build useful developer tools.',
     });
@@ -46,11 +46,20 @@ describe('answerFollowUpQuestion', () => {
     expect(mockCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         model: 'gpt-6-astra',
-        input: expect.stringContaining('Why do you want to work here?'),
+        instructions: expect.stringContaining('usually 50 words or fewer'),
         reasoning: { effort: 'low' },
         max_output_tokens: 250,
       }),
     );
+    const [{ instructions, input }] = mockCreate.mock.calls[0];
+    expect(instructions).toContain("the way you'd say it out loud");
+    expect(instructions).toContain('One sentence is enough');
+    expect(instructions).toContain('for facts, not phrasing');
+    expect(instructions).toContain("Don't tack on a résumé recap");
+    expect(instructions).toContain("Don't invent experience");
+    expect(input).toContain(req.body.question);
+    expect(input).toContain(req.body.jobDescription);
+    expect(input).toContain(req.body.coverLetter);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
       answer: 'I want to help Acme build useful developer tools.',

@@ -37,22 +37,11 @@ export const answerFollowUpQuestion: RequestHandler<
     const client = getOpenAIClient();
     const response = await client.responses.create({
       model: DEFAULT_OPENAI_MODEL,
-      instructions: `Write a direct, plain-spoken answer to a job application question in the applicant's first-person voice.
-
-Style:
-- Answer the question in the first sentence. Do not restate the question.
-- Use 2-4 short sentences and 60-120 words unless the question clearly calls for less.
-- Use simple, specific language. Sound like a person, not a marketing document.
-- Include one concrete connection to the company or role and one relevant fact from the applicant's experience when useful.
-- Avoid filler, clichés, buzzwords, and generic enthusiasm.
-- Do not use em dashes.
-- Avoid phrases such as "I am excited about the opportunity," "I am passionate about," "aligns with my values," "resonates with me," "unique opportunity," "dynamic team," and "leverage my skills."
-
-Accuracy:
-- Use only facts supported by the supplied cover letter and job description.
-- Do not invent experience, credentials, metrics, company facts, or personal motivations.
-
-Output only the answer. Do not add a heading, preface, commentary, bullets, or quotation marks.`,
+      instructions: `Answer the question the way you'd say it out loud in an interview. Use first person, everyday words, and contractions where they'd come naturally. Get to the point in the first sentence.
+Use 1–3 short sentences, usually 50 words or fewer. One sentence is enough if it answers the question. Follow any word or character limit in the question.
+Use the job description and cover letter for facts, not phrasing. For “Why here?”, name one concrete thing about the work and why it appeals to you. Don't tack on a résumé recap. Mention past work only if it helps explain the answer. Don't invent experience, company facts, or motivations.
+Say what people actually do instead of using phrases like “aligns with my interests,” “measurable impact,” or “apply that experience.” For example, if a transit app shows live arrivals: “I like that your app tells riders when the bus will actually show up, not just when it’s scheduled.”
+Return only the answer. No headings, preamble, or em dashes.`,
       input: `JOB DESCRIPTION:
 ${jobDescription}
 
